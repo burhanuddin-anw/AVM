@@ -126,6 +126,16 @@ module "virtual_network" {
     default = {
       name             = "default"
       address_prefixes = var.subnet_address_prefixes.default
+      service_endpoints = ["Microsoft.Storage"]
+      delegations = [
+        {
+          name = "Microsoft.Web.serverFarms"
+          service_delegation = {
+            name    = "Microsoft.Web/serverFarms"
+            actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+          }
+        }
+      ]
     }
     vm = {
       name             = "vm-subnet"
@@ -186,6 +196,18 @@ resource "azurerm_network_security_group" "vm_nsg" {
     source_address_prefixes     = ["0.0.0.0/0"]  # Use a list instead of single prefix
     destination_address_prefix  = "*"
   }
+  
+  # security_rule {
+  #   name                        = "AllowHTTPS"
+  #   priority                    = 1012
+  #   direction                   = "Inbound"
+  #   access                      = "Allow"
+  #   protocol                    = "Tcp"
+  #   source_port_range           = "*"
+  #   destination_port_range      = "443"
+  #   source_address_prefixes     = ["0.0.0.0/0"]
+  #   destination_address_prefix  = "*"
+  # }
 
   depends_on = [
     azurerm_resource_group.main
@@ -290,6 +312,116 @@ resource "azurerm_subnet_network_security_group_association" "vm_nsg_association
   ]
 }
 
+# App Service Plan (Consumption) for Function App
+module "service_plan" {
+  source  = "Azure/avm-res-web-serverfarm/azurerm"
+  version = "~> 0.3"
+
+  name                = "asp-${random_string.suffix.result}"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+
+  sku_name = "B1"  # Basic B1 plan which supports worker_count
+  os_type  = "Windows"
+  worker_count = 1  # Set to minimum required worker count
+  zone_balancing_enabled = false  # Disable zone balancing for B1 SKU
+
+  depends_on = [
+    azurerm_resource_group.main
+  ]
+}
+
+module "storage_account" {
+  source  = "Azure/avm-res-storage-storageaccount/azurerm"
+  version = "~> 0.3"
+
+  name                = "st${random_string.suffix.result}"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+
+  account_tier                      = "Standard"
+  account_replication_type          = "LRS"
+  account_kind                      = "StorageV2"
+  shared_access_key_enabled         = true
+  default_to_oauth_authentication   = false
+  # Storage account configuration for Function App
+  public_network_access_enabled     = true
+  min_tls_version                   = "TLS1_2"
+  allow_nested_items_to_be_public   = false
+  cross_tenant_replication_enabled  = false
+
+  # Network rules to allow necessary access
+  network_rules = {
+    default_action = "Allow"  # Changed from Deny to Allow to avoid 403 errors
+    bypass         = ["AzureServices", "Metrics", "Logging"]
+    ip_rules       = []
+    virtual_network_subnet_ids = [
+      module.virtual_network.subnets["default"].resource_id
+    ]
+  }
+
+  # Enable blob services and set up CORS
+  blob_properties = {
+    cors_rule = [
+      {
+        allowed_headers    = ["*"]
+        allowed_methods    = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+        allowed_origins    = ["*"]
+        exposed_headers    = ["*"]
+        max_age_in_seconds = 3600
+      }
+    ]
+  }
+
+  depends_on = [
+    azurerm_resource_group.main
+  ]
+}
+
+# Function App with proper storage account integration
+module "function_app" {
+  source  = "Azure/avm-res-web-site/azurerm"
+  version = "~> 0.3"
+
+  name                = "func-${random_string.suffix.result}"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+
+  kind     = "functionapp"
+  os_type  = "Windows"
+  https_only = true
+
+  service_plan_resource_id = module.service_plan.resource.id
+  storage_account_name     = module.storage_account.name
+  storage_account_access_key = module.storage_account.resource.primary_access_key
+
+  # Add VNet integration
+  virtual_network_subnet_id = module.virtual_network.subnets["default"].resource_id
+
+  app_settings = {
+    FUNCTIONS_WORKER_RUNTIME       = "dotnet"
+    WEBSITE_RUN_FROM_PACKAGE      = "1"
+    AzureWebJobsStorage           = module.storage_account.resource.primary_connection_string
+    WEBSITE_CONTENTAZUREFILECONNECTIONSTRING = module.storage_account.resource.primary_connection_string
+    WEBSITE_CONTENTSHARE          = "function-content"
+    WEBSITE_VNET_ROUTE_ALL        = "1"  # Route all traffic through VNet
+  }
+
+  site_config = {
+    application_stack = {
+      "default" = {
+        dotnet_version = "v6.0"
+      }
+    }
+    vnet_route_all_enabled = true  # Enable VNet routing
+  }
+
+  depends_on = [
+    module.storage_account,
+    module.service_plan
+  ]
+}
+
 # AKS Cluster using AVM
 module "aks" {
   source  = "Azure/avm-res-containerservice-managedcluster/azurerm"
@@ -329,41 +461,4 @@ module "aks" {
   depends_on = [ 
     module.virtual_network
   ]
-}
-
-
-
-# Storage Account for Function App
-module "function_storage" {
-  source  = "Azure/avm-res-storage-storageaccount/azurerm"
-  version = "~> 0.5"
-
-  name                   = "stfunc${random_string.suffix.result}"
-  location               = var.location
-  resource_group_name    = var.resource_group_name
-  account_tier           = "Standard"
-  account_replication_type = "LRS"
-
-  depends_on = [azurerm_resource_group.main]
-}
-
-# Windows Consumption Plan Function App using AVM
-module "function_app" {
-  source  = "Azure/avm-res-web-functionapp/azurerm"
-  version = "~> 0.5"
-
-  name                = "func-${random_string.suffix.result}"
-  location            = var.location
-  resource_group_name = var.resource_group_name
-  os_type             = "Windows"
-  storage_account_id  = module.function_storage.resource_id
-  plan_sku_tier       = "Dynamic"
-  plan_sku_size       = "Y1" # Y1 is the Consumption plan for Windows
-  https_only          = true
-
-  site_config = {
-    always_on = false
-  }
-
-  depends_on = [module.function_storage]
 }

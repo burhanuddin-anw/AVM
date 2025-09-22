@@ -7,7 +7,7 @@ variable "location" {
 variable "resource_group_name" {
   description = "The name of the resource group"
   type        = string
-  default     = "rg-avm-sk"
+  default     = "rg-avm"
 }
 
 variable "vm_admin_username" {
