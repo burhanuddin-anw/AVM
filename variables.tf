@@ -108,11 +108,13 @@ variable "subnet_address_prefixes" {
     default = list(string)
     vm      = list(string)
     aks     = list(string)
+    vm-sub  = list(string)
   })
   default = {
     default = ["10.0.1.0/24"]
     vm      = ["10.0.2.0/24"]
     aks     = ["10.0.3.0/24"]
+    vm-sub  = ["10.0.4.0/24"]
   }
 }
 
@@ -125,3 +127,9 @@ variable "tags" {
     ManagedBy   = "Terraform"
   }
 }
+
+# variable "vm_ssh_public_key" {
+#   description = "SSH public key for the VM"
+#   type        = string
+#   default     = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDdNjyK/u1mVYZeZotMYBgp9KmWV/vL+jTJsUC5RCqvbdv+SyHFGJxZPlpx3dMkge3ar3k1SP/wDYgW4Phf5Pham7i1iBxumDs3VncdkxcCfuBvT9TCVCklR98ZQk4iDKmS34AeJQ8tkRCIvI0orVjNNPZfqF5ku3Kbb3pEVU37X+3XGBpLXFt1KW4rsJ3SynP1XnncJFkpGvvetOGzavIonwTKiiJo+IA0IrqyzJyzXi8soN4Anm+3kWNlho0vLOwOhOgh+0GQFZFgYyWaLXxOhwGJZiTYeFrffW/MlInOqgDNKGlN1w+NPq9u9DGBPx2RT8bnsdGdH3gEfJ+0rlFqQQqQcm2orFSFCreua8U1GQv5YMo6eqSwi+awYRGDL78O4yHrEsR48xPGfD/j0n5n/qtvIl55sdFgZnbyiI8NXNmIE8Cu9o8OUde0oI/ZWvlW9Y2Zsk0+uN98M7eVDxKiNbaaQWixPPyID64lQmhPS+m8Q3xmSmZM35ZeMd10I0= generated-by-azure"
+# }
