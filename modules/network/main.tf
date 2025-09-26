@@ -1,5 +1,5 @@
 # Network Security Group for Windows VM
-resource "azurerm_network_security_group" "vm_nsg1" {
+resource "azurerm_network_security_group" "vm_nsg" {
   name                = "nsg-vm-${var.suffix}"
   location            = var.location
   resource_group_name = var.resource_group_name
@@ -11,7 +11,7 @@ resource "azurerm_network_security_group" "vm_nsg1" {
     access                      = "Allow"
     protocol                    = "Tcp"
     source_port_range           = "*"
-    destination_port_range      = "22"
+    destination_port_range      = "3389"
     source_address_prefixes     = ["0.0.0.0/0"]
     destination_address_prefix  = "*"
   }
@@ -78,7 +78,7 @@ resource "azurerm_public_ip" "vm_public_ip" {
 }
 
 # Associate NSG with VM subnet
-resource "azurerm_subnet_network_security_group_association" "vm_nsg1_association" {
+resource "azurerm_subnet_network_security_group_association" "vm_nsg_association" {
   subnet_id                 = azurerm_subnet.vm_subnet.id
-  network_security_group_id = azurerm_network_security_group.vm_nsg1.id
+  network_security_group_id = azurerm_network_security_group.vm_nsg.id
 }
